@@ -7,7 +7,7 @@ import artifactClient, {
   UploadArtifactOptions
 } from '@actions/artifact'
 import {getInputs} from './input-helper.js'
-import {uploadArtifact} from '../shared/upload-artifact.js'
+import {setArtifactOutputs, uploadArtifact} from '../shared/upload-artifact.js'
 import {findFilesToUpload} from '../shared/search.js'
 
 const PARALLEL_DOWNLOADS = 5
@@ -113,6 +113,7 @@ export async function run(): Promise<void> {
       await deleteArtifacts(recoveryArtifacts)
     }
     core.info(`Artifact '${inputs.name}' has already been merged`)
+    setArtifactOutputs(mergedArtifact)
     return
   }
 
@@ -145,6 +146,14 @@ export async function run(): Promise<void> {
       options
     )
     recoveryUploaded = true
+  }
+
+  if (inputs.separateDirectories) {
+    await Promise.all(
+      artifactsToMerge.map(artifact =>
+        rm(path.join(tmpDir, artifact.name), {recursive: true, force: true})
+      )
+    )
   }
 
   const downloadPromises = artifactsToMerge.map(artifact =>

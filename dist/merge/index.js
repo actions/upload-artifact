@@ -131908,15 +131908,18 @@ function getInputs() {
 
 
 
+function setArtifactOutputs(artifactInfo) {
+    setOutput('artifact-id', artifactInfo.id);
+    setOutput('artifact-digest', artifactInfo.digest);
+    const repository = github_context.repo;
+    const artifactURL = `${github_context.serverUrl}/${repository.owner}/${repository.repo}/actions/runs/${github_context.runId}/artifacts/${artifactInfo.id}`;
+    info(`Artifact download URL: ${artifactURL}`);
+    setOutput('artifact-url', artifactURL);
+}
 async function upload_artifact_uploadArtifact(artifactName, filesToUpload, rootDirectory, options) {
     const uploadResponse = await lib_artifact.uploadArtifact(artifactName, filesToUpload, rootDirectory, options);
     info(`Artifact ${artifactName} has been successfully uploaded! Final size is ${uploadResponse.size} bytes. Artifact ID is ${uploadResponse.id}`);
-    setOutput('artifact-id', uploadResponse.id);
-    setOutput('artifact-digest', uploadResponse.digest);
-    const repository = github_context.repo;
-    const artifactURL = `${github_context.serverUrl}/${repository.owner}/${repository.repo}/actions/runs/${github_context.runId}/artifacts/${uploadResponse.id}`;
-    info(`Artifact download URL: ${artifactURL}`);
-    setOutput('artifact-url', artifactURL);
+    setArtifactOutputs(uploadResponse);
 }
 
 ;// CONCATENATED MODULE: ./node_modules/@actions/glob/lib/internal-glob-options-helper.js
@@ -133096,6 +133099,7 @@ async function run() {
             await deleteArtifacts(recoveryArtifacts);
         }
         info(`Artifact '${inputs.name}' has already been merged`);
+        setArtifactOutputs(mergedArtifact);
         return;
     }
     const tmpDir = await (0,promises_namespaceObject.mkdtemp)('merge-artifact');
@@ -133114,6 +133118,9 @@ async function run() {
         await deleteArtifacts(recoveryArtifacts);
         await upload_artifact_uploadArtifact(recoveryArtifactName, previousSearchResult.filesToUpload, previousSearchResult.rootDirectory, options);
         recoveryUploaded = true;
+    }
+    if (inputs.separateDirectories) {
+        await Promise.all(artifactsToMerge.map(artifact => (0,promises_namespaceObject.rm)(external_path_.join(tmpDir, artifact.name), { recursive: true, force: true })));
     }
     const downloadPromises = artifactsToMerge.map(artifact => lib_artifact.downloadArtifact(artifact.id, {
         path: inputs.separateDirectories

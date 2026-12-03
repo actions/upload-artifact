@@ -1,3 +1,4 @@
+import * as path from 'path'
 import {jest, describe, test, expect, beforeEach} from '@jest/globals'
 
 // Mock @actions/github before importing modules that use it
@@ -58,6 +59,7 @@ jest.unstable_mockModule('../src/shared/search.js', () => ({
 // Dynamic imports after mocking
 const core = await import('@actions/core')
 const artifact = await import('@actions/artifact')
+const fsPromises = await import('fs/promises')
 const {run} = await import('../src/merge/merge-artifacts.js')
 const {Inputs} = await import('../src/merge/constants.js')
 
@@ -230,15 +232,31 @@ describe('merge', () => {
   })
 
   test('succeeds when a merge was already completed', async () => {
+    const mergedArtifact = {
+      ...fixtures.mergedArtifact,
+      digest: 'sha256:merged'
+    }
     jest
       .spyOn(artifact.default, 'listArtifacts')
-      .mockResolvedValue({artifacts: [fixtures.mergedArtifact]})
+      .mockResolvedValue({artifacts: [mergedArtifact]})
 
     await run()
 
     expect(artifact.default.uploadArtifact).not.toHaveBeenCalled()
     expect(artifact.default.downloadArtifact).not.toHaveBeenCalled()
     expect(artifact.default.deleteArtifact).not.toHaveBeenCalled()
+    expect(core.setOutput).toHaveBeenCalledWith(
+      'artifact-id',
+      mergedArtifact.id
+    )
+    expect(core.setOutput).toHaveBeenCalledWith(
+      'artifact-digest',
+      mergedArtifact.digest
+    )
+    expect(core.setOutput).toHaveBeenCalledWith(
+      'artifact-url',
+      `https://github.com/actions/toolkit/actions/runs/123/artifacts/${mergedArtifact.id}`
+    )
   })
 
   test('deletes stale inputs without uploading an existing merge', async () => {
@@ -392,6 +410,39 @@ describe('merge', () => {
     )
     expect(artifact.default.deleteArtifact).toHaveBeenCalledWith(
       fixtures.recoveryArtifact.name
+    )
+  })
+
+  test('clears rerun directories before downloading replacements', async () => {
+    mockInputs({
+      [Inputs.SeparateDirectories]: true
+    })
+    const newArtifact = {...fixtures.artifacts[0], id: 11}
+    jest.spyOn(artifact.default, 'listArtifacts').mockResolvedValue({
+      artifacts: [newArtifact, fixtures.mergedArtifact]
+    })
+
+    await run()
+
+    const mockRm = fsPromises.rm as jest.MockedFunction<typeof fsPromises.rm>
+    const producerDirectory = path.join(fixtures.tmpDirectory, newArtifact.name)
+    const clearCallIndex = mockRm.mock.calls.findIndex(
+      ([directory]) => directory === producerDirectory
+    )
+    expect(clearCallIndex).toBeGreaterThanOrEqual(0)
+    expect(mockRm.mock.calls[clearCallIndex][1]).toEqual({
+      recursive: true,
+      force: true
+    })
+    const downloadMock = artifact.default
+      .downloadArtifact as jest.MockedFunction<
+      typeof artifact.default.downloadArtifact
+    >
+    const replacementCallIndex = downloadMock.mock.calls.findIndex(
+      ([id]) => id === newArtifact.id
+    )
+    expect(mockRm.mock.invocationCallOrder[clearCallIndex]).toBeLessThan(
+      downloadMock.mock.invocationCallOrder[replacementCallIndex]
     )
   })
 
